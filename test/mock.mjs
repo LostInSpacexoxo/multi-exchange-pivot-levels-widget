@@ -16,7 +16,14 @@ export async function mock() {
     const path = url.pathname;
     const data = body.startsWith('{') ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body));
     const key = data.action?.type || data.type || path;
-    const request = { path, query: Object.fromEntries(url.searchParams), data, headers: req.headers, key };
+    const request = {
+      method: req.method,
+      path,
+      query: Object.fromEntries(url.searchParams),
+      data,
+      headers: req.headers,
+      key,
+    };
     state.requests.push(request);
     const response = state.response?.(request) ?? fixture(path, data);
     res.setHeader('content-type', 'application/json');
