@@ -14,6 +14,7 @@ export async function mock() {
     for await (const chunk of req) body += chunk;
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
+    res.setHeader('connection', 'close');
     const data = body.startsWith('{') ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body));
     const key = data.action?.type || data.type || path;
     const request = {
@@ -46,6 +47,7 @@ export async function mock() {
       client.defaults.adapter = original;
     });
   }
+  state.unref = () => server.unref();
   state.close = () => {
     for (const restore of restores) restore();
     server.close();
