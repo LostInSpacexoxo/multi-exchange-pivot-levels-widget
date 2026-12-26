@@ -40,7 +40,7 @@ export function trader(q: Pick<Query, 'exchange' | 'asset'>) {
   const symbol = market(q);
   const hyper = q.exchange === 'hyperliquid';
   const apiKey = hyper ? '' : required(`${prefix}_API_KEY`);
-  const apiSecret = required(`${prefix}_${hyper ? 'PRIVATE_KEY' : 'API_SECRET'}`);
+  const apiSecret = required(hyper ? 'HYPERLIQUID_PRIVATE_KEY' : `${prefix}_API_SECRET`);
   const apiPass = ['okx', 'bitget', 'kucoin', 'coinbase'].includes(q.exchange)
     ? required(`${prefix}_PASSPHRASE`)
     : '';
@@ -169,7 +169,9 @@ export function trader(q: Pick<Query, 'exchange' | 'asset'>) {
         return r.id === orderId && r.status === 'cancelled';
       }
       case 'coinbase': {
-        const r = await coinbase().cancelOrder({ order_id: orderId, product_id: symbol });
+        // 1.6.0 cancelOrder serializes the product as body=[object Object].
+        // Use the same signed SDK method with its typed query envelope.
+        const r = await coinbase().deletePrivate(`/orders/${orderId}`, { query: { product_id: symbol } });
         return r === orderId;
       }
       case 'kraken': {

@@ -30,3 +30,21 @@ export function market({ exchange, asset }: Pick<Query, 'exchange' | 'asset'>) {
       return `${asset}USDT`;
   }
 }
+
+// Some SDKs register global HTTP logging interceptors at import time.
+const traceFlags = [
+  'CBTRACE',
+  'GATETRACE',
+  'KUCOINTRACE',
+  'BITGETTRACE',
+  'HTXTRACE',
+  'KRAKENTRACE',
+  'BYBITTRACE',
+  'NODE_DEBUG',
+  'NODE_DEBUG_NATIVE',
+];
+const tracing = () => traceFlags.some((name) => Boolean(process.env[name]));
+const tracingAtImport = tracing();
+export function preventTracing() {
+  if (tracingAtImport || tracing()) throw new Error('Disable HTTP debug logging before live execution');
+}

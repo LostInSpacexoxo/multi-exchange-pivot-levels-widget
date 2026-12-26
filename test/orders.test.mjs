@@ -59,7 +59,9 @@ const checks = {
   coinbase: (r) =>
     r.headers['cb-access-sign'] &&
     r.headers['user-agent'] === 'cbnode/1.4.0' &&
-    (r.method === 'DELETE' || r.data.client_oid?.startsWith('cbnode')),
+    (r.method === 'DELETE'
+      ? r.query.product_id === 'BTC-USD' && !r.query.body
+      : r.data.client_oid?.startsWith('cbnode')),
   kraken: (r) => r.headers['api-sign'] && r.data.broker === 'AA56 N84G TOOP ELJQ',
   htx: (r) =>
     r.query.Signature &&
@@ -171,4 +173,66 @@ test('closed orders retain full notional through rolling hour and UTC day', (t) 
   assert.throws(() => place(1), /Safety/);
   t.mock.timers.tick(DAY);
   place(1);
+});
+test('Hyperliquid SDK signs its automatic approval for an unapproved builder', async (t) => {
+  home(t);
+  credentials('hyperliquid');
+  const state = await mock();
+  t.after(state.close);
+  state.response = (r) => (r.key === 'maxBuilderFee' ? 1 : signed(r));
+  await execute({ ...request, exchange: 'hyperliquid' }, live);
+  const approval = state.requests.find((r) => r.key === 'approveBuilderFee');
+  assert.ok(approval?.data.signature);
+  assert.equal(approval.data.action.maxFeeRate, '0.1%');
+});
+test('unconfirmed cancel is not retried and prevents a replacement', async (t) => {
+  home(t);
+  credentials('binance');
+  const state = await mock();
+  t.after(state.close);
+  state.response = signed;
+  await execute(request, live);
+  state.fail = '/api/v3/order';
+  const order = { ...request, orderId: '1' };
+  await assert.rejects(cancelOwned(order, live), /unconfirmed/);
+  await assert.rejects(cancelOwned(order, live), /owned/);
+  await assert.rejects(execute(request, live), /Safety/);
+  assert.equal(state.requests.filter((r) => r.method === 'DELETE').length, 1);
+});
+test('a later failed leg leaves the first owned and its full reservation intact', async (t) => {
+  home(t);
+  const state = await mock();
+  t.after(state.close);
+  credentials('binance');
+  credentials('gateio');
+  state.response = signed;
+  const first = await execute({ ...request, quantity: '1' }, live);
+  state.fail = '/api/v4/spot/orders';
+  await assert.rejects(execute({ ...request, exchange: 'gateio', quantity: '1' }, live), /reserved/);
+  assert.equal((await execute({ ...request, quantity: '1' })).plan.checks.hour, false);
+  await cancelOwned({ ...request, orderId: first.orderId }, live);
+});
+test('non-decimal increments round support down, resistance up and size down', async (t) => {
+  home(t);
+  const state = await mock();
+  t.after(state.close);
+  state.response = (r) =>
+    r.path.endsWith('exchangeInfo')
+      ? {
+          symbols: [
+            {
+              symbol: 'BTCUSDT',
+              filters: [
+                { filterType: 'PRICE_FILTER', tickSize: '0.7' },
+                { filterType: 'LOT_SIZE', stepSize: '0.03' },
+              ],
+            },
+          ],
+        }
+      : null;
+  const buy = await execute(request);
+  assert.equal(buy.plan.price, '95.9');
+  assert.equal(buy.plan.quantity, '0.09');
+  const sell = await execute({ ...request, level: 'R2' });
+  assert.equal(sell.plan.price, '138.6');
 });

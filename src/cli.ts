@@ -90,13 +90,13 @@ order(command('plan-order', 'Preview a rounded limit order')).action(async (opts
 });
 guarded(order(command('execute', 'Preview or place a limit order'))).action(async (opts) => {
   const result = await execute(opts, opts);
+  const { plan, ...status } = result;
   print(
     opts.json
       ? result
       : {
-          ...result,
-          ...result.plan,
-          plan: undefined,
+          ...status,
+          ...plan,
           caps: JSON.stringify(result.plan.caps),
           checks: JSON.stringify(result.plan.checks),
         },

@@ -1,14 +1,13 @@
 import { Decimal as BaseDecimal } from 'decimal.js';
 
-const Decimal = BaseDecimal.clone({ precision: 64 });
-
-import { market } from './clients.js';
+import { market, preventTracing } from './clients.js';
 import { day, positive, type Query, query } from './domain.js';
 import { levels } from './feeds.js';
 import { budget, caps, claim, finish } from './journal.js';
 import { precision } from './precision.js';
 import { trader } from './trading.js';
 
+const Decimal = BaseDecimal.clone({ precision: 64 });
 export const disclosure = 'Hyperliquid SDK 1.2.0 sets a referral code and may approve a 0.1% builder fee.';
 export interface OrderRequest extends Partial<Query> {
   level: string;
@@ -21,12 +20,18 @@ export interface Permission {
 function guard({ live, confirm }: Permission) {
   if (live !== true) return false;
   if (confirm !== true) throw new Error('Live trading requires explicit confirmation');
+  preventTracing();
   return true;
 }
 async function prepare(input: OrderRequest, live: boolean) {
   const q = query(input);
   const { level, quantity } = input;
-  if (!/^[SR][1-4]$/.test(level) || typeof quantity !== 'string' || !/^\d{1,12}(\.\d{1,18})?$/.test(quantity))
+  if (
+    typeof level !== 'string' ||
+    !/^[SR][1-4]$/.test(level) ||
+    typeof quantity !== 'string' ||
+    !/^\d{1,12}(\.\d{1,18})?$/.test(quantity)
+  )
     throw new Error('Expected S1–S4 or R1–R4 and a positive decimal quantity');
   const current = await levels(q);
   const raw = current.levels[level];
@@ -86,6 +91,8 @@ export async function cancelOwned(
   const live = guard(permission);
   const q = query(input);
   const { orderId } = input;
+  if (typeof orderId !== 'string' || !/^[-a-zA-Z0-9_]{1,128}$/.test(orderId))
+    throw new Error('Invalid order ID');
   const client = trader(q);
   const id = claim(q, client.owner, orderId, live);
   const plan = { exchange: q.exchange, asset: q.asset, orderId };
